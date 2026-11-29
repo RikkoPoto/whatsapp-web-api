@@ -55,7 +55,7 @@ Si el puente dice que la sesión se cerró, borrar la carpeta `puente_wsp\sesion
 
 ## Flujo del bot
 
-`hola` → menú (agendar / cancelar hora / salir) → servicio → profesional → día → mañana o tarde (si hay más de 10 horas) → hora → nombre (si no viene de WhatsApp) → confirmar.
+`hola` → menú numerado (1 agendar / 2 cancelar una hora / 3 salir) → servicio → profesional → día → mañana o tarde (si hay más de 10 horas) → hora → nombre (si no viene de WhatsApp) → confirmar.
 
 En cualquier paso: `volver` retrocede, `salir` termina, `cancelar hora` abre las reservas activas. Las opciones se pueden elegir por número o escribiendo el nombre.
 
