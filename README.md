@@ -39,6 +39,30 @@ Abrir http://127.0.0.1:8000/simulador y escribir `hola`. No hace falta levantar 
 - Reservas en http://127.0.0.1:8000/reservas
 - Para empezar con la base limpia: detener el backend, borrar `agenda.db` y correr `python seed.py`.
 
+## Probar entre dos personas (túnel)
+
+Para que otra persona pruebe el simulador desde su PC, usando la misma agenda. Lo levanta solo uno de los dos.
+
+1. Instalar cloudflared (una sola vez): `winget install --id Cloudflare.cloudflared`
+2. Con el backend corriendo, en otra terminal:
+   ```powershell
+   cloudflared tunnel --url http://127.0.0.1:8000
+   ```
+3. Copiar la dirección que aparece (`https://algo.trycloudflare.com`) y compartirla terminada en `/simulador`.
+4. Cada persona usa un **teléfono distinto** en el campo de arriba del simulador (ej: `56911111111` y `56922222222`). Son clientes distintos agendando en la misma agenda.
+
+Mientras el túnel esté abierto, cualquiera con el link puede ver el simulador, `/reservas` y `/mensajes`. Usarlo solo con datos de prueba y cerrarlo con `Ctrl + C` al terminar. La dirección cambia cada vez que se levanta.
+
+## Comandos en CMD
+
+El README usa PowerShell. En CMD cambian estos:
+
+| PowerShell | CMD |
+| --- | --- |
+| `.venv\Scripts\Activate.ps1` | `.venv\Scripts\activate.bat` |
+| `Copy-Item .env.example .env` | `copy .env.example .env` |
+| `Remove-Item agenda.db` | `del agenda.db` |
+
 ## Usar con WhatsApp real
 
 1. En el `.env`, cambiar a `MODO_ENVIO=puente`.
