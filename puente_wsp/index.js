@@ -8,39 +8,40 @@ const axios = require('axios');
 const qrcode = require('qrcode-terminal');
 const pino = require('pino');
 
+const PUERTO = Number(process.env.PUERTO || 3000);
+const WEBHOOK_BACKEND = process.env.WEBHOOK_BACKEND || 'http://127.0.0.1:8000/webhook';
+const CARPETA_SESION = process.env.CARPETA_SESION || 'sesion_wsp';
+const EMOJIS_NUM = ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣', '🔟'];
+
 const app = express();
 app.use(express.json());
 
 let sock;
-const FASTAPI_WEBHOOK = 'http://127.0.0.1:8000/webhook';
-
-// Guarda el JID original (@lid o @s.whatsapp.net) y el menú activo de cada teléfono
 const jidPorTelefono = new Map();
-const menusActivos = new Map();
-
-const EMOJIS_NUM = ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣', '🔟'];
 
 function extraerTelefono(jid) {
     return jid.split('@')[0].split(':')[0].replace(/\D/g, '');
 }
 
-async function reenviarAFastAPI(telefono, texto) {
+function destinoPara(chatId) {
+    const telefono = extraerTelefono(chatId);
+    return jidPorTelefono.get(telefono) || `${telefono}@s.whatsapp.net`;
+}
+
+async function reenviarAlBackend(telefono, texto, nombre) {
     try {
-        await axios.post(FASTAPI_WEBHOOK, {
+        await axios.post(WEBHOOK_BACKEND, {
             event: 'message',
-            payload: { from: telefono, fromMe: false, body: texto }
+            payload: { from: telefono, fromMe: false, body: texto, name: nombre || null }
         });
     } catch (err) {
-        console.error('[ERROR FASTAPI]', err.message);
+        console.error('[ERROR BACKEND]', err.message);
     }
 }
 
 async function iniciarWhatsApp() {
-    const { state, saveCreds } = await useMultiFileAuthState('sesion_wsp');
-    sock = makeWASocket({
-        auth: state,
-        logger: pino({ level: 'silent' })
-    });
+    const { state, saveCreds } = await useMultiFileAuthState(CARPETA_SESION);
+    sock = makeWASocket({ auth: state, logger: pino({ level: 'silent' }) });
 
     sock.ev.on('creds.update', saveCreds);
 
@@ -50,10 +51,14 @@ async function iniciarWhatsApp() {
             qrcode.generate(qr, { small: true });
         }
         if (connection === 'close') {
-            const reconectar = lastDisconnect?.error?.output?.statusCode !== DisconnectReason.loggedOut;
-            if (reconectar) iniciarWhatsApp();
+            const codigo = lastDisconnect?.error?.output?.statusCode;
+            if (codigo === DisconnectReason.loggedOut) {
+                console.log(`Sesión cerrada desde el teléfono. Borra la carpeta "${CARPETA_SESION}" y vuelve a iniciar para escanear un QR nuevo.`);
+                return;
+            }
+            iniciarWhatsApp();
         } else if (connection === 'open') {
-            console.log('WhatsApp conectado y listo en Windows.');
+            console.log('WhatsApp conectado.');
         }
     });
 
@@ -64,28 +69,18 @@ async function iniciarWhatsApp() {
             const remitente = msg.key.remoteJid;
             if (!remitente || remitente.endsWith('@g.us') || remitente === 'status@broadcast') continue;
 
-            const raw = (
+            const texto = (
                 msg.message.conversation ||
                 msg.message.extendedTextMessage?.text ||
                 ''
             ).trim();
-            if (!raw) continue;
+            if (!texto) continue;
 
             const telefono = extraerTelefono(remitente);
             jidPorTelefono.set(telefono, remitente);
 
-            const mapa = menusActivos.get(telefono);
-            let textoFinal = raw;
-
-            if (mapa && mapa[raw]) {
-                textoFinal = mapa[raw];
-                menusActivos.delete(telefono);
-            } else if (['hola', 'menu', 'inicio', 'cancelar', 'salir', 'volver'].includes(raw.toLowerCase())) {
-                menusActivos.delete(telefono);
-            }
-
-            console.log(`[WSP ENTRANTE] ${telefono}: "${raw}" -> "${textoFinal}"`);
-            await reenviarAFastAPI(telefono, textoFinal);
+            console.log(`[ENTRANTE] ${telefono}: ${texto}`);
+            await reenviarAlBackend(telefono, texto, msg.pushName);
         }
     });
 }
@@ -93,11 +88,7 @@ async function iniciarWhatsApp() {
 app.post('/api/sendText', async (req, res) => {
     try {
         const { chatId, text } = req.body;
-        const telefono = extraerTelefono(chatId);
-        const destino = jidPorTelefono.get(telefono) || `${telefono}@s.whatsapp.net`;
-
-        menusActivos.delete(telefono);
-        await sock.sendMessage(destino, { text });
+        await sock.sendMessage(destinoPara(chatId), { text });
         res.json({ ok: true });
     } catch (err) {
         console.error('[ERROR SENDTEXT]', err.message);
@@ -107,30 +98,14 @@ app.post('/api/sendText', async (req, res) => {
 
 app.post('/api/sendMenu', async (req, res) => {
     try {
-        const { chatId, text, options, allowBack } = req.body;
-        const telefono = extraerTelefono(chatId);
-        const destino = jidPorTelefono.get(telefono) || `${telefono}@s.whatsapp.net`;
-
-        const mapa = {};
-        const lineas = options.map((opt, idx) => {
-            const num = String(idx + 1);
-            const icono = EMOJIS_NUM[idx] || `*${num}.*`;
-            mapa[num] = opt.id;
-            if (opt.alias) {
-                mapa[opt.alias.toLowerCase()] = opt.id;
-            }
+        const { chatId, text, options = [], allowBack } = req.body;
+        const lineas = options.map((opt, i) => {
+            const icono = EMOJIS_NUM[i] || `*${i + 1}.*`;
             const desc = opt.description ? ` (${opt.description})` : '';
             return `${icono} ${opt.title}${desc}`;
         });
-
-        menusActivos.set(telefono, mapa);
-
-        const pie = allowBack
-            ? 'Escribe el número, o *volver* para regresar.'
-            : 'Escribe el número de tu opción.';
-
-        const mensajeCompleto = `${text}\n\n${lineas.join('\n')}\n\n${pie}`;
-        await sock.sendMessage(destino, { text: mensajeCompleto });
+        const pie = allowBack ? 'Escribe el número, o *volver* para regresar.' : 'Escribe el número de tu opción.';
+        await sock.sendMessage(destinoPara(chatId), { text: `${text}\n\n${lineas.join('\n')}\n\n${pie}` });
         res.json({ ok: true });
     } catch (err) {
         console.error('[ERROR SENDMENU]', err.message);
@@ -138,7 +113,7 @@ app.post('/api/sendMenu', async (req, res) => {
     }
 });
 
-app.listen(3000, () => {
-    console.log('Puente WhatsApp corriendo en http://127.0.0.1:3000');
+app.listen(PUERTO, '127.0.0.1', () => {
+    console.log(`Puente WhatsApp en http://127.0.0.1:${PUERTO}`);
     iniciarWhatsApp();
 });

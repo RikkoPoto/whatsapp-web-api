@@ -1,83 +1,107 @@
-from datetime import datetime, timedelta, time, timezone
+from datetime import date, datetime, time, timedelta, timezone
+from typing import Optional
 from zoneinfo import ZoneInfo
+
 from sqlalchemy.orm import Session
-from app.models import Reserva, Puesto
+
+from app.config import NEGOCIO
+from app.models import Profesional, Reserva, Servicio
 
 ZONA_CHILE = ZoneInfo("America/Santiago")
-HORA_APERTURA = time(10, 0)
-HORA_CIERRE = time(19, 0)
-INTERVALO_MINUTOS = 30
+DIAS_SEMANA = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
 
-DIAS_SEMANA = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"]
 
-def _a_chile(dt: datetime) -> datetime:
+def a_chile(dt: datetime) -> datetime:
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=timezone.utc)
     return dt.astimezone(ZONA_CHILE)
 
-def obtener_proximos_dias(cantidad: int = 5) -> list[dict]:
-    ahora = datetime.now(ZONA_CHILE).date()
-    dias = []
-    offset = 0
-    while len(dias) < cantidad:
-        fecha = ahora + timedelta(days=offset)
-        offset += 1
-        if fecha.weekday() == 6:
-            continue
-        etiqueta = f"{DIAS_SEMANA[fecha.weekday()]} {fecha.strftime('%d/%m')}"
-        dias.append({
-            "id": f"DIA_{fecha.isoformat()}",
-            "title": etiqueta[:24],
-            "description": "Ver horarios disponibles"
-        })
-    return dias
 
-def obtener_bloques_libres(db: Session, fecha_str: str, duracion_min: int) -> list[dict]:
-    fecha_obj = datetime.strptime(fecha_str, "%Y-%m-%d").date()
-    ahora_chile = datetime.now(ZONA_CHILE)
+def etiqueta_dia(fecha: date) -> str:
+    return f"{DIAS_SEMANA[fecha.weekday()]} {fecha.strftime('%d/%m')}"
 
-    puestos_activos = db.query(Puesto).filter(Puesto.activo == True).all()
-    if not puestos_activos:
+
+def _dia_permitido(servicio: Servicio, fecha: date) -> bool:
+    if not servicio.dias_permitidos:
+        return True
+    permitidos = {int(d) for d in servicio.dias_permitidos.split(",") if d.strip()}
+    return fecha.weekday() in permitidos
+
+
+def _jornada(fecha: date):
+    horario = NEGOCIO["horario"].get(fecha.weekday())
+    if not horario:
+        return None
+    apertura = time.fromisoformat(horario[0])
+    cierre = time.fromisoformat(horario[1])
+    return (
+        datetime.combine(fecha, apertura, tzinfo=ZONA_CHILE),
+        datetime.combine(fecha, cierre, tzinfo=ZONA_CHILE),
+    )
+
+
+def _profesionales(db: Session, profesional_id: Optional[int]) -> list:
+    consulta = db.query(Profesional).filter(Profesional.activo == True)
+    if profesional_id:
+        consulta = consulta.filter(Profesional.id == profesional_id)
+    return consulta.order_by(Profesional.orden, Profesional.id).all()
+
+
+def horas_libres(db: Session, servicio: Servicio, fecha: date, profesional_id: Optional[int]) -> list:
+    if not _dia_permitido(servicio, fecha):
+        return []
+    jornada = _jornada(fecha)
+    if not jornada:
         return []
 
-    inicio_jornada = datetime.combine(fecha_obj, HORA_APERTURA, tzinfo=ZONA_CHILE)
-    fin_jornada = datetime.combine(fecha_obj, HORA_CIERRE, tzinfo=ZONA_CHILE)
+    inicio_jornada, fin_jornada = jornada
+    profesionales = _profesionales(db, profesional_id)
+    if not profesionales:
+        return []
 
-    reservas_dia = db.query(Reserva).filter(
+    reservas = db.query(Reserva).filter(
         Reserva.estado == "CONFIRMADA",
-        Reserva.fecha_inicio >= inicio_jornada.astimezone(timezone.utc),
-        Reserva.fecha_fin <= fin_jornada.astimezone(timezone.utc)
+        Reserva.fecha_inicio < fin_jornada.astimezone(timezone.utc),
+        Reserva.fecha_fin > inicio_jornada.astimezone(timezone.utc),
     ).all()
+    ocupado = {}
+    for r in reservas:
+        ocupado.setdefault(r.profesional_id, []).append((a_chile(r.fecha_inicio), a_chile(r.fecha_fin)))
 
-    bloques_disponibles = []
+    limite = datetime.now(ZONA_CHILE) + timedelta(minutes=NEGOCIO["anticipacion_minutos"])
+    duracion = timedelta(minutes=servicio.duracion_minutos)
+    paso = timedelta(minutes=NEGOCIO["intervalo_minutos"])
+
+    libres = []
     cursor = inicio_jornada
-
-    while cursor + timedelta(minutes=duracion_min) <= fin_jornada:
-        fin_propuesto = cursor + timedelta(minutes=duracion_min)
-
-        if cursor > ahora_chile + timedelta(minutes=15):
-            puesto_libre = None
-            for puesto in puestos_activos:
-                choca = any(
-                    r.puesto_id == puesto.id and
-                    not (fin_propuesto <= _a_chile(r.fecha_inicio) or
-                         cursor >= _a_chile(r.fecha_fin))
-                    for r in reservas_dia
-                )
+    while cursor + duracion <= fin_jornada:
+        if cursor >= limite:
+            fin = cursor + duracion
+            for p in profesionales:
+                choca = any(cursor < f and fin > i for i, f in ocupado.get(p.id, []))
                 if not choca:
-                    puesto_libre = puesto
+                    libres.append({"hora": cursor.strftime("%H:%M"), "profesional_id": p.id})
                     break
+        cursor += paso
+    return libres
 
-            if puesto_libre:
-                hora_txt = cursor.strftime("%H:%M")
-                bloques_disponibles.append({
-                    "id": f"HORA_{hora_txt}_{puesto_libre.id}",
-                    "title": f"{hora_txt} hrs",
-                    "description": f"Atiende: {puesto_libre.nombre}"[:72]
-                })
 
-        cursor += timedelta(minutes=INTERVALO_MINUTOS)
-        if len(bloques_disponibles) >= 10:
+def dias_disponibles(db: Session, servicio: Servicio, profesional_id: Optional[int]) -> list:
+    hoy = datetime.now(ZONA_CHILE).date()
+    dias = []
+    for offset in range(NEGOCIO["dias_a_buscar"]):
+        fecha = hoy + timedelta(days=offset)
+        if horas_libres(db, servicio, fecha, profesional_id):
+            dias.append(fecha)
+        if len(dias) >= NEGOCIO["dias_a_mostrar"]:
             break
+    return dias
 
-    return bloques_disponibles
+
+def profesional_libre(db: Session, profesional_id: int, inicio: datetime, fin: datetime) -> bool:
+    return not db.query(Reserva).filter(
+        Reserva.estado == "CONFIRMADA",
+        Reserva.profesional_id == profesional_id,
+        Reserva.fecha_inicio < fin.astimezone(timezone.utc),
+        Reserva.fecha_fin > inicio.astimezone(timezone.utc),
+    ).first()

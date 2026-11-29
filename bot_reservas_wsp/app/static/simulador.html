@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Simulador WhatsApp — The Lodge</title>
+<style>
+  :root {
+    --fondo: #0b141a;
+    --barra: #202c33;
+    --entrante: #202c33;
+    --saliente: #005c4b;
+    --texto: #e9edef;
+    --suave: #8696a0;
+    --acento: #00a884;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    height: 100vh;
+    display: flex;
+    justify-content: center;
+    background: #111b21;
+    font-family: "Segoe UI", Helvetica, Arial, sans-serif;
+    color: var(--texto);
+  }
+  .app {
+    width: 100%;
+    max-width: 720px;
+    display: flex;
+    flex-direction: column;
+    background: var(--fondo);
+  }
+  header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 16px;
+    background: var(--barra);
+  }
+  .avatar {
+    width: 40px; height: 40px; border-radius: 50%;
+    background: #2c3941; display: grid; place-items: center;
+    font-weight: 700; font-size: 14px;
+  }
+  .titulo { flex: 1; }
+  .titulo b { display: block; font-size: 16px; }
+  .titulo span { font-size: 13px; color: var(--suave); }
+  .config {
+    display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+    padding: 8px 16px; background: #182229; font-size: 13px; color: var(--suave);
+  }
+  .config input {
+    background: var(--barra); border: 1px solid #2a3942; color: var(--texto);
+    border-radius: 6px; padding: 5px 8px; width: 140px;
+  }
+  .config button, .config a {
+    background: none; border: 1px solid #2a3942; color: var(--texto);
+    border-radius: 6px; padding: 5px 10px; cursor: pointer; font-size: 13px; text-decoration: none;
+  }
+  .config button:hover, .config a:hover { border-color: var(--acento); }
+  .modo { margin-left: auto; }
+  #chat {
+    flex: 1; overflow-y: auto; padding: 16px 6%;
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .msg {
+    max-width: 75%; padding: 7px 10px 6px; border-radius: 8px;
+    font-size: 14.5px; line-height: 1.4; white-space: normal; word-wrap: break-word;
+  }
+  .msg.bot { align-self: flex-start; background: var(--entrante); border-top-left-radius: 0; }
+  .msg.yo { align-self: flex-end; background: var(--saliente); border-top-right-radius: 0; }
+  .hora { display: block; text-align: right; font-size: 11px; color: var(--suave); margin-top: 2px; }
+  .vacio { margin: auto; color: var(--suave); text-align: center; font-size: 14px; }
+  form {
+    display: flex; gap: 8px; padding: 10px 16px; background: var(--barra);
+  }
+  form input {
+    flex: 1; background: #2a3942; border: none; color: var(--texto);
+    border-radius: 8px; padding: 10px 14px; font-size: 15px; outline: none;
+  }
+  form button {
+    background: var(--acento); border: none; color: #fff; border-radius: 50%;
+    width: 44px; height: 44px; cursor: pointer; font-size: 18px;
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="avatar">TL</div>
+    <div class="titulo">
+      <b>The Lodge Barbería</b>
+      <span>Simulador local del bot</span>
+    </div>
+  </header>
+  <div class="config">
+    <label>Teléfono <input id="telefono" value="56911111111"></label>
+    <label>Nombre <input id="nombre" value="Italo"></label>
+    <button id="reiniciar" type="button">Reiniciar chat</button>
+    <a href="/reservas" target="_blank">Ver reservas</a>
+    <span class="modo" id="modo"></span>
+  </div>
+  <div id="chat"><div class="vacio">Escribe <b>hola</b> para empezar.</div></div>
+  <form id="form">
+    <input id="texto" autocomplete="off" placeholder="Escribe un mensaje" autofocus>
+    <button type="submit" aria-label="Enviar">➤</button>
+  </form>
+</div>
+<script>
+  const chat = document.getElementById("chat");
+  const telefonoInput = document.getElementById("telefono");
+  const nombreInput = document.getElementById("nombre");
+  const texto = document.getElementById("texto");
+  const modo = document.getElementById("modo");
+  let ultimoId = 0;
+
+  function formatear(contenido) {
+    const seguro = contenido
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    return seguro
+      .replace(/\*([^*\n]+)\*/g, "<b>$1</b>")
+      .replace(/(^|\s)_([^_\n]+)_/g, "$1<i>$2</i>")
+      .replace(/\n/g, "<br>");
+  }
+
+  function agregar(m) {
+    const vacio = chat.querySelector(".vacio");
+    if (vacio) vacio.remove();
+    const div = document.createElement("div");
+    div.className = "msg " + (m.direccion === "ENTRANTE" ? "yo" : "bot");
+    div.innerHTML = formatear(m.contenido) + `<span class="hora">${m.hora}</span>`;
+    chat.appendChild(div);
+    chat.scrollTop = chat.scrollHeight;
+  }
+
+  async function actualizar() {
+    const tel = telefonoInput.value.trim();
+    if (!tel) return;
+    try {
+      const r = await fetch(`/simulador/mensajes?telefono=${encodeURIComponent(tel)}&desde=${ultimoId}`);
+      const data = await r.json();
+      modo.textContent = data.modo === "simulador" ? "Modo simulador" : "⚠ Modo puente: también se envía por WhatsApp";
+      for (const m of data.mensajes) {
+        agregar(m);
+        ultimoId = m.id;
+      }
+    } catch (e) {
+      modo.textContent = "Backend no disponible";
+    }
+  }
+
+  document.getElementById("form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const body = texto.value.trim();
+    if (!body) return;
+    texto.value = "";
+    await fetch("/webhook", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        event: "message",
+        payload: {
+          from: telefonoInput.value.trim(),
+          fromMe: false,
+          body,
+          name: nombreInput.value.trim(),
+        },
+      }),
+    });
+    setTimeout(actualizar, 150);
+  });
+
+  document.getElementById("reiniciar").addEventListener("click", async () => {
+    await fetch(`/simulador/reiniciar?telefono=${encodeURIComponent(telefonoInput.value.trim())}`, { method: "POST" });
+    chat.innerHTML = '<div class="vacio">Escribe <b>hola</b> para empezar.</div>';
+    ultimoId = 0;
+  });
+
+  telefonoInput.addEventListener("change", () => {
+    chat.innerHTML = "";
+    ultimoId = 0;
+    actualizar();
+  });
+
+  actualizar();
+  setInterval(actualizar, 800);
+</script>
+</body>
+</html>
