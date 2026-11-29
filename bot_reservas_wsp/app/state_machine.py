@@ -107,33 +107,43 @@ async def no_entendi(sesion: SesionChat):
 
 
 async def mostrar_menu(db: Session, sesion: SesionChat):
-    sesion.paso_actual = "MENU"
     sesion.datos_temporales = {}
-    db.commit()
     nombre = primer_nombre(sesion.nombre_cliente)
     saludo = f"👋 ¡Hola {nombre}! Bienvenido a *{NEGOCIO['nombre']}* 💈" if nombre else f"👋 ¡Hola! Bienvenido a *{NEGOCIO['nombre']}* 💈"
-    await enviar_texto(
-        sesion.telefono,
+    encabezado = (
         f"{saludo}\n\n"
         f"📋 _Aviso de privacidad_: tu nombre y teléfono se usan solo para gestionar tus reservas en {NEGOCIO['nombre']}.\n\n"
-        "¿Qué quieres hacer? Escribe:\n"
-        "• *agendar* para reservar una hora\n"
-        "• *cancelar hora* para anular una reserva\n"
-        "• *salir* para terminar",
+        "¿Qué quieres hacer?"
+    )
+    opciones = [
+        ("M_AGENDAR", "Agendar una hora", "agendar"),
+        ("M_CANCELAR", "Cancelar una hora", "cancelar hora"),
+        ("M_SALIR", "Salir", "salir"),
+    ]
+    await ofrecer(db, sesion, "MENU", encabezado, opciones, "Escribe el número de tu opción.")
+
+
+async def salir(db: Session, sesion: SesionChat):
+    sesion.paso_actual = "INICIO"
+    sesion.datos_temporales = {}
+    db.commit()
+    await enviar_texto(
+        sesion.telefono,
+        f"👋 ¡Gracias por escribir a {NEGOCIO['nombre']}! Cuando quieras agendar, escribe *hola*.",
     )
 
 
 async def procesar_menu(db: Session, sesion: SesionChat, entrada: str):
+    clave = elegir(sesion, entrada)
     texto = normalizar(entrada)
-    if "agend" in texto or "reserv" in texto or texto == "1":
+    if clave == "M_AGENDAR" or "agend" in texto or "reserv" in texto:
         await mostrar_servicios(db, sesion)
-    elif "cancel" in texto or "anul" in texto or texto == "2":
+    elif clave == "M_CANCELAR" or "cancel" in texto or "anul" in texto:
         await mostrar_cancelar(db, sesion)
+    elif clave == "M_SALIR":
+        await salir(db, sesion)
     else:
-        await enviar_texto(
-            sesion.telefono,
-            "Escribe *agendar* para reservar una hora, *cancelar hora* para anular una reserva o *salir* para terminar.",
-        )
+        await enviar_texto(sesion.telefono, "Escribe *1* para agendar, *2* para cancelar una hora o *3* para salir.")
 
 
 def servicios_activos(db: Session) -> list:
@@ -390,10 +400,8 @@ def describir_reserva(db: Session, reserva: Reserva) -> str:
 async def mostrar_cancelar(db: Session, sesion: SesionChat):
     reservas = proximas_reservas(db, sesion.telefono)
     if not reservas:
-        sesion.paso_actual = "MENU"
-        sesion.datos_temporales = {}
-        db.commit()
-        await enviar_texto(sesion.telefono, "No tienes horas agendadas. Escribe *agendar* para reservar una.")
+        await enviar_texto(sesion.telefono, "No tienes horas agendadas por ahora.")
+        await mostrar_menu(db, sesion)
         return
     opciones = [(f"R{r.id}", describir_reserva(db, r), None) for r in reservas]
     await ofrecer(db, sesion, "CANCELAR", "🗓️ *Tus próximas horas:*\n¿Cuál quieres cancelar?", opciones)
@@ -487,10 +495,7 @@ async def procesar_mensaje(db: Session, telefono: str, entrada: str, nombre_wsp:
     paso = sesion.paso_actual
 
     if texto == "salir":
-        sesion.paso_actual = "INICIO"
-        sesion.datos_temporales = {}
-        db.commit()
-        await enviar_texto(telefono, f"👋 ¡Gracias por escribir a {NEGOCIO['nombre']}! Cuando quieras agendar, escribe *hola*.")
+        await salir(db, sesion)
         return
     if texto in {"volver", "atras"}:
         await volver(db, sesion)
