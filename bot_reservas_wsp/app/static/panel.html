@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Panel — The Lodge Barbería</title>
+<style>
+  :root {
+    --fondo: #f4f2ee;
+    --tarjeta: #ffffff;
+    --tinta: #1d262c;
+    --suave: #6b7378;
+    --linea: #e3dfd8;
+    --marca: #2c3941;
+    --acento: #b8862f;
+    --ok: #2f7d4f;
+    --ok-fondo: #e3f2e8;
+    --mal: #b3412e;
+    --mal-fondo: #f8e4df;
+    --neutro-fondo: #eceae6;
+    --azul: #2d5f8a;
+    --azul-fondo: #e2ecf5;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--fondo);
+    color: var(--tinta);
+    font-family: "Segoe UI", system-ui, -apple-system, Helvetica, Arial, sans-serif;
+    font-size: 15px;
+  }
+  header {
+    background: var(--marca);
+    color: #fff;
+    padding: 14px 20px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  header h1 { font-size: 18px; margin: 0; font-weight: 600; letter-spacing: .3px; }
+  header h1 span { color: var(--acento); font-weight: 400; }
+  nav { display: flex; gap: 4px; margin-left: auto; }
+  nav button {
+    background: none; border: 1px solid transparent; color: #cfd6da;
+    padding: 7px 14px; border-radius: 6px; cursor: pointer; font-size: 14px;
+  }
+  nav button.activo { background: rgba(255,255,255,.1); color: #fff; border-color: rgba(255,255,255,.15); }
+  main { max-width: 1100px; margin: 0 auto; padding: 20px 16px 40px; }
+  .barra {
+    display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 14px;
+  }
+  .fecha { display: flex; align-items: center; gap: 6px; }
+  .fecha button, .chip, .btn {
+    border: 1px solid var(--linea); background: var(--tarjeta); color: var(--tinta);
+    border-radius: 6px; padding: 7px 12px; cursor: pointer; font-size: 14px;
+  }
+  .fecha input {
+    border: 1px solid var(--linea); border-radius: 6px; padding: 6px 10px; font-size: 14px;
+    background: var(--tarjeta); color: var(--tinta); font-family: inherit;
+  }
+  .titulo-dia { font-size: 20px; font-weight: 600; margin: 4px 0 14px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+  .chip.activo { background: var(--marca); color: #fff; border-color: var(--marca); }
+  .resumen {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin-bottom: 18px;
+  }
+  .dato {
+    background: var(--tarjeta); border: 1px solid var(--linea); border-radius: 8px; padding: 10px 14px;
+  }
+  .dato b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; }
+  .dato span { color: var(--suave); font-size: 13px; }
+  .lista { display: flex; flex-direction: column; gap: 8px; }
+  .reserva {
+    background: var(--tarjeta); border: 1px solid var(--linea); border-left: 4px solid var(--azul);
+    border-radius: 8px; padding: 12px 14px;
+    display: grid; grid-template-columns: 92px 1fr auto; gap: 4px 16px; align-items: center;
+  }
+  .reserva.ASISTIO { border-left-color: var(--ok); }
+  .reserva.NO_ASISTIO { border-left-color: var(--mal); }
+  .reserva.CANCELADA { border-left-color: #b9b4ab; opacity: .65; }
+  .hora { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .hora small { display: block; font-size: 12px; color: var(--suave); font-weight: 400; }
+  .cliente b { font-size: 16px; }
+  .cliente .detalle { color: var(--suave); font-size: 13.5px; margin-top: 2px; }
+  .cliente a { color: var(--azul); text-decoration: none; }
+  .cliente a:hover { text-decoration: underline; }
+  .estado {
+    display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 10px;
+    margin-left: 6px; vertical-align: 2px;
+  }
+  .estado.CONFIRMADA { background: var(--azul-fondo); color: var(--azul); }
+  .estado.ASISTIO { background: var(--ok-fondo); color: var(--ok); }
+  .estado.NO_ASISTIO { background: var(--mal-fondo); color: var(--mal); }
+  .estado.CANCELADA { background: var(--neutro-fondo); color: var(--suave); }
+  .acciones { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .btn { font-size: 13px; padding: 6px 10px; }
+  .btn.ok { color: var(--ok); border-color: #bcdcc7; }
+  .btn.mal { color: var(--mal); border-color: #ebc3ba; }
+  .btn.peligro { background: var(--mal); color: #fff; border-color: var(--mal); }
+  .btn:hover { filter: brightness(.96); }
+  .vacio {
+    text-align: center; color: var(--suave); padding: 40px 16px;
+    border: 1px dashed var(--linea); border-radius: 8px; background: var(--tarjeta);
+  }
+  .buscar {
+    border: 1px solid var(--linea); border-radius: 6px; padding: 8px 12px; font-size: 14px;
+    width: 100%; max-width: 320px; font-family: inherit;
+  }
+  table { width: 100%; border-collapse: collapse; background: var(--tarjeta); border: 1px solid var(--linea); border-radius: 8px; overflow: hidden; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--linea); font-size: 14px; }
+  th { background: #faf8f5; color: var(--suave); font-weight: 600; font-size: 12.5px; text-transform: uppercase; letter-spacing: .4px; }
+  td.num { font-variant-numeric: tabular-nums; }
+  tr:last-child td { border-bottom: none; }
+  .actualizado { color: var(--suave); font-size: 12.5px; margin-top: 16px; }
+  #login {
+    position: fixed; inset: 0; background: rgba(29,38,44,.75); display: none;
+    align-items: center; justify-content: center; padding: 16px;
+  }
+  #login form {
+    background: var(--tarjeta); border-radius: 10px; padding: 24px; width: 100%; max-width: 340px;
+    display: flex; flex-direction: column; gap: 12px;
+  }
+  #login h2 { margin: 0; font-size: 18px; }
+  #login input { border: 1px solid var(--linea); border-radius: 6px; padding: 10px 12px; font-size: 15px; }
+  #login button { background: var(--marca); color: #fff; border: none; border-radius: 6px; padding: 10px; font-size: 15px; cursor: pointer; }
+  #login .error { color: var(--mal); font-size: 13px; min-height: 16px; }
+  .oculto { display: none !important; }
+  @media (max-width: 720px) {
+    .reserva { grid-template-columns: 70px 1fr; }
+    .acciones { grid-column: 1 / -1; justify-content: flex-start; }
+    .chips { margin-left: 0; }
+    .tabla-clientes { overflow-x: auto; }
+    table { min-width: 640px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>The Lodge Barbería <span>· Panel</span></h1>
+  <nav>
+    <button id="tab-agenda" class="activo" type="button">Agenda</button>
+    <button id="tab-clientes" type="button">Clientes</button>
+  </nav>
+</header>
+
+<main>
+  <section id="vista-agenda">
+    <div class="barra">
+      <div class="fecha">
+        <button id="dia-anterior" type="button" aria-label="Día anterior">‹</button>
+        <input id="fecha" type="date">
+        <button id="dia-siguiente" type="button" aria-label="Día siguiente">›</button>
+        <button id="hoy" type="button">Hoy</button>
+      </div>
+      <div class="chips" id="filtro-profesional"></div>
+    </div>
+    <div class="titulo-dia" id="titulo-dia"></div>
+    <div class="resumen" id="resumen"></div>
+    <div class="lista" id="lista"></div>
+    <div class="actualizado" id="actualizado"></div>
+  </section>
+
+  <section id="vista-clientes" class="oculto">
+    <div class="barra">
+      <input id="buscar" class="buscar" placeholder="Buscar por nombre o teléfono">
+    </div>
+    <div class="tabla-clientes">
+      <table>
+        <thead>
+          <tr><th>Cliente</th><th>Teléfono</th><th>Reservas</th><th>Asistió</th><th>No vino</th><th>Última visita</th><th>Próxima hora</th></tr>
+        </thead>
+        <tbody id="tabla-clientes"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<div id="login">
+  <form id="form-login">
+    <h2>Ingresar al panel</h2>
+    <input id="clave" type="password" placeholder="Clave" autocomplete="current-password">
+    <div class="error" id="error-login"></div>
+    <button type="submit">Entrar</button>
+  </form>
+</div>
+
+<script>
+  const ETIQUETAS = { CONFIRMADA: "Confirmada", ASISTIO: "Asistió", NO_ASISTIO: "No vino", CANCELADA: "Cancelada" };
+  const DIAS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
+  const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+
+  const estado = { fecha: null, profesional: 0, reservas: [], clientes: [], pendienteCancelar: null };
+
+  function leerClave() {
+    try { return localStorage.getItem("panel_clave") || ""; } catch (e) { return ""; }
+  }
+  function guardarClave(valor) {
+    try { localStorage.setItem("panel_clave", valor); } catch (e) {}
+  }
+  let clave = leerClave();
+
+  async function api(ruta, opciones = {}) {
+    const r = await fetch(ruta, {
+      ...opciones,
+      headers: { "Content-Type": "application/json", "X-Clave": clave, ...(opciones.headers || {}) },
+    });
+    if (r.status === 401) {
+      mostrarLogin();
+      throw new Error("sin acceso");
+    }
+    if (!r.ok) throw new Error(await r.text());
+    return r.json();
+  }
+
+  function escapar(texto) {
+    return String(texto ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+  function precio(valor) {
+    return "$" + Number(valor).toLocaleString("es-CL");
+  }
+  function telefono(t) {
+    if (!t) return "";
+    if (t.length === 11 && t.startsWith("569")) return `+56 9 ${t.slice(3, 7)} ${t.slice(7)}`;
+    return "+" + t;
+  }
+  function tituloDia(iso) {
+    const [a, m, d] = iso.split("-").map(Number);
+    const f = new Date(a, m - 1, d);
+    const texto = `${DIAS[f.getDay()]} ${d} de ${MESES[m - 1]}`;
+    return texto.charAt(0).toUpperCase() + texto.slice(1);
+  }
+  function moverDia(iso, delta) {
+    const [a, m, d] = iso.split("-").map(Number);
+    const f = new Date(a, m - 1, d + delta);
+    return `${f.getFullYear()}-${String(f.getMonth() + 1).padStart(2, "0")}-${String(f.getDate()).padStart(2, "0")}`;
+  }
+
+  function mostrarLogin(mensaje = "") {
+    document.getElementById("login").style.display = "flex";
+    document.getElementById("error-login").textContent = mensaje;
+    document.getElementById("clave").focus();
+  }
+
+  document.getElementById("form-login").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    clave = document.getElementById("clave").value;
+    try {
+      await api("/panel/api/info");
+      guardarClave(clave);
+      document.getElementById("login").style.display = "none";
+      iniciar();
+    } catch (err) {
+      document.getElementById("error-login").textContent = "Clave incorrecta";
+    }
+  });
+
+  function pintarFiltro(profesionales) {
+    const cont = document.getElementById("filtro-profesional");
+    const opciones = [{ id: 0, nombre: "Todos" }, ...profesionales];
+    cont.innerHTML = opciones.map(p =>
+      `<button type="button" class="chip ${p.id === estado.profesional ? "activo" : ""}" data-id="${p.id}">${escapar(p.nombre)}</button>`
+    ).join("");
+    cont.querySelectorAll("button").forEach(b => b.addEventListener("click", () => {
+      estado.profesional = Number(b.dataset.id);
+      pintarFiltro(profesionales);
+      pintarAgenda();
+    }));
+  }
+
+  function pintarAgenda() {
+    const visibles = estado.reservas.filter(r => !estado.profesional || r.profesional_id === estado.profesional);
+    const cuenta = (e) => visibles.filter(r => r.estado === e).length;
+    const activas = visibles.filter(r => r.estado !== "CANCELADA");
+    const total = activas.filter(r => r.estado !== "NO_ASISTIO").reduce((s, r) => s + r.precio, 0);
+
+    document.getElementById("titulo-dia").textContent = tituloDia(estado.fecha);
+    document.getElementById("resumen").innerHTML = [
+      [activas.length, "Reservas"],
+      [cuenta("CONFIRMADA"), "Por atender"],
+      [cuenta("ASISTIO"), "Asistieron"],
+      [cuenta("NO_ASISTIO"), "No vinieron"],
+      [precio(total), "Total estimado"],
+    ].map(([v, t]) => `<div class="dato"><b>${v}</b><span>${t}</span></div>`).join("");
+
+    const lista = document.getElementById("lista");
+    if (!visibles.length) {
+      lista.innerHTML = `<div class="vacio">No hay reservas para este día.</div>`;
+      return;
+    }
+    lista.innerHTML = visibles.map(r => {
+      const tel = r.telefono
+        ? `<a href="https://wa.me/${escapar(r.telefono)}" target="_blank" rel="noopener">${escapar(telefono(r.telefono))}</a>`
+        : "Sin teléfono";
+      let acciones;
+      if (estado.pendienteCancelar === r.id) {
+        acciones = `<button class="btn peligro" data-accion="CANCELADA" data-id="${r.id}">Sí, cancelar</button>
+                    <button class="btn" data-accion="no-cancelar">No</button>`;
+      } else if (r.estado === "CONFIRMADA") {
+        acciones = `<button class="btn ok" data-accion="ASISTIO" data-id="${r.id}">✓ Asistió</button>
+                    <button class="btn mal" data-accion="NO_ASISTIO" data-id="${r.id}">✗ No vino</button>
+                    <button class="btn" data-accion="pedir-cancelar" data-id="${r.id}">Cancelar</button>`;
+      } else {
+        acciones = `<button class="btn" data-accion="CONFIRMADA" data-id="${r.id}">Deshacer</button>`;
+      }
+      return `<div class="reserva ${r.estado}">
+        <div class="hora">${r.hora}<small>hasta ${r.hora_fin}</small></div>
+        <div class="cliente">
+          <b>${escapar(r.cliente || "Sin nombre")}</b><span class="estado ${r.estado}">${ETIQUETAS[r.estado]}</span>
+          <div class="detalle">${escapar(r.servicio)} · ${escapar(r.profesional)} · ${precio(r.precio)}</div>
+          <div class="detalle">${tel}</div>
+        </div>
+        <div class="acciones">${acciones}</div>
+      </div>`;
+    }).join("");
+  }
+
+  document.getElementById("lista").addEventListener("click", async (e) => {
+    const boton = e.target.closest("button");
+    if (!boton) return;
+    const accion = boton.dataset.accion;
+    if (accion === "pedir-cancelar") {
+      estado.pendienteCancelar = Number(boton.dataset.id);
+      pintarAgenda();
+      return;
+    }
+    if (accion === "no-cancelar") {
+      estado.pendienteCancelar = null;
+      pintarAgenda();
+      return;
+    }
+    estado.pendienteCancelar = null;
+    boton.disabled = true;
+    try {
+      await api(`/panel/api/reservas/${boton.dataset.id}/estado`, {
+        method: "POST",
+        body: JSON.stringify({ estado: accion }),
+      });
+    } finally {
+      cargarAgenda();
+    }
+  });
+
+  async function cargarAgenda() {
+    estado.reservas = await api(`/panel/api/reservas?fecha=${estado.fecha}`);
+    pintarAgenda();
+    document.getElementById("actualizado").textContent =
+      "Actualizado a las " + new Date().toLocaleTimeString("es-CL", { hour: "2-digit", minute: "2-digit" });
+  }
+
+  function cambiarFecha(iso) {
+    estado.fecha = iso;
+    estado.pendienteCancelar = null;
+    document.getElementById("fecha").value = iso;
+    cargarAgenda();
+  }
+
+  function pintarClientes() {
+    const filtro = document.getElementById("buscar").value.trim().toLowerCase();
+    const filas = estado.clientes.filter(c =>
+      !filtro || c.nombre.toLowerCase().includes(filtro) || (c.telefono || "").includes(filtro.replace(/\D/g, "") || "§")
+    );
+    const cuerpo = document.getElementById("tabla-clientes");
+    if (!filas.length) {
+      cuerpo.innerHTML = `<tr><td colspan="7" style="text-align:center;color:var(--suave);padding:28px">Sin clientes registrados.</td></tr>`;
+      return;
+    }
+    cuerpo.innerHTML = filas.map(c => `<tr>
+      <td><b>${escapar(c.nombre)}</b></td>
+      <td><a href="https://wa.me/${escapar(c.telefono)}" target="_blank" rel="noopener" style="color:var(--azul);text-decoration:none">${escapar(telefono(c.telefono))}</a></td>
+      <td class="num">${c.reservas}</td>
+      <td class="num">${c.asistencias}</td>
+      <td class="num">${c.faltas}</td>
+      <td>${c.ultima_visita || "—"}</td>
+      <td>${c.proxima || "—"}</td>
+    </tr>`).join("");
+  }
+
+  async function cargarClientes() {
+    estado.clientes = await api("/panel/api/clientes");
+    pintarClientes();
+  }
+
+  function cambiarVista(vista) {
+    const agenda = vista === "agenda";
+    document.getElementById("vista-agenda").classList.toggle("oculto", !agenda);
+    document.getElementById("vista-clientes").classList.toggle("oculto", agenda);
+    document.getElementById("tab-agenda").classList.toggle("activo", agenda);
+    document.getElementById("tab-clientes").classList.toggle("activo", !agenda);
+    if (agenda) cargarAgenda(); else cargarClientes();
+  }
+
+  document.getElementById("tab-agenda").addEventListener("click", () => cambiarVista("agenda"));
+  document.getElementById("tab-clientes").addEventListener("click", () => cambiarVista("clientes"));
+  document.getElementById("buscar").addEventListener("input", pintarClientes);
+  document.getElementById("fecha").addEventListener("change", (e) => e.target.value && cambiarFecha(e.target.value));
+  document.getElementById("dia-anterior").addEventListener("click", () => cambiarFecha(moverDia(estado.fecha, -1)));
+  document.getElementById("dia-siguiente").addEventListener("click", () => cambiarFecha(moverDia(estado.fecha, 1)));
+
+  let hoy = null;
+  document.getElementById("hoy").addEventListener("click", () => cambiarFecha(hoy));
+
+  async function iniciar() {
+    const info = await api("/panel/api/info");
+    hoy = info.hoy;
+    pintarFiltro(info.profesionales);
+    cambiarFecha(estado.fecha || hoy);
+  }
+
+  setInterval(() => {
+    if (!document.getElementById("vista-agenda").classList.contains("oculto") && estado.fecha && estado.pendienteCancelar === null) {
+      cargarAgenda().catch(() => {});
+    }
+  }, 30000);
+
+  iniciar().catch(() => {});
+</script>
+</body>
+</html>

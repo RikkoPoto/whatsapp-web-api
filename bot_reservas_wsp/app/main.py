@@ -8,14 +8,16 @@ from sqlalchemy.orm import Session
 from app.availability import a_chile
 from app.config import settings
 from app.database import Base, SessionLocal, engine, get_db
-from app.models import MensajeLog, Profesional, Reserva, Servicio, SesionChat
+from app.models import Cliente, MensajeLog, Profesional, Reserva, Servicio, SesionChat
+from app.panel import router as panel_router
 from app.state_machine import procesar_mensaje
 from app.whatsapp_client import registrar_mensaje
 
 Base.metadata.create_all(bind=engine)
 
-app = FastAPI(title="Bot Reservas WhatsApp — The Lodge")
 STATIC = Path(__file__).parent / "static"
+app = FastAPI(title="Bot Reservas WhatsApp — The Lodge")
+app.include_router(panel_router)
 
 
 async def atender(telefono: str, texto: str, nombre: Optional[str]):
@@ -66,7 +68,8 @@ def listar_reservas(db: Session = Depends(get_db)):
         resultado.append({
             "id": r.id,
             "cliente": r.nombre_cliente,
-            "telefono": r.telefono_cliente,
+            "telefono": r.telefono_contacto,
+            "whatsapp": r.telefono_cliente,
             "servicio": servicio.nombre if servicio else None,
             "profesional": profesional.nombre if profesional else None,
             "inicio": a_chile(r.fecha_inicio).strftime("%Y-%m-%d %H:%M"),
@@ -75,6 +78,14 @@ def listar_reservas(db: Session = Depends(get_db)):
             "pago": r.pago,
         })
     return resultado
+
+
+@app.get("/clientes")
+def listar_clientes(db: Session = Depends(get_db)):
+    return [
+        {"id": c.id, "nombre": c.nombre, "telefono": c.telefono, "whatsapp": c.wsp_id}
+        for c in db.query(Cliente).order_by(Cliente.nombre).all()
+    ]
 
 
 @app.get("/simulador")

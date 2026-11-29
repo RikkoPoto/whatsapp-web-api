@@ -7,6 +7,7 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./agenda.db"
     puente_url: str = "http://127.0.0.1:3000"
     modo_envio: str = "simulador"
+    panel_clave: str = ""
 
 
 settings = Settings()

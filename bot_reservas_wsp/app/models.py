@@ -20,6 +20,17 @@ class SesionChat(Base):
     ultima_interaccion = Column(DateTime(timezone=True), default=ahora_utc, onupdate=ahora_utc)
 
 
+class Cliente(Base):
+    __tablename__ = "clientes"
+
+    id = Column(Integer, primary_key=True, index=True)
+    wsp_id = Column(String(30), unique=True, index=True, nullable=False)
+    nombre = Column(String(100), nullable=False)
+    telefono = Column(String(20), nullable=False)
+    creado_en = Column(DateTime(timezone=True), default=ahora_utc)
+    actualizado_en = Column(DateTime(timezone=True), default=ahora_utc, onupdate=ahora_utc)
+
+
 class Servicio(Base):
     __tablename__ = "servicios"
 
@@ -48,6 +59,8 @@ class Reserva(Base):
     id = Column(Integer, primary_key=True, index=True)
     telefono_cliente = Column(String(30), index=True, nullable=False)
     nombre_cliente = Column(String(100), nullable=True)
+    telefono_contacto = Column(String(20), nullable=True)
+    cliente_id = Column(Integer, ForeignKey("clientes.id"), nullable=True)
     profesional_id = Column(Integer, ForeignKey("profesionales.id"), nullable=False)
     servicio_id = Column(Integer, ForeignKey("servicios.id"), nullable=False)
     fecha_inicio = Column(DateTime(timezone=True), nullable=False)

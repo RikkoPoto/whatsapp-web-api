@@ -60,7 +60,7 @@ def horas_libres(db: Session, servicio: Servicio, fecha: date, profesional_id: O
         return []
 
     reservas = db.query(Reserva).filter(
-        Reserva.estado == "CONFIRMADA",
+        Reserva.estado != "CANCELADA",
         Reserva.fecha_inicio < fin_jornada.astimezone(timezone.utc),
         Reserva.fecha_fin > inicio_jornada.astimezone(timezone.utc),
     ).all()
@@ -100,7 +100,7 @@ def dias_disponibles(db: Session, servicio: Servicio, profesional_id: Optional[i
 
 def profesional_libre(db: Session, profesional_id: int, inicio: datetime, fin: datetime) -> bool:
     return not db.query(Reserva).filter(
-        Reserva.estado == "CONFIRMADA",
+        Reserva.estado != "CANCELADA",
         Reserva.profesional_id == profesional_id,
         Reserva.fecha_inicio < fin.astimezone(timezone.utc),
         Reserva.fecha_fin > inicio.astimezone(timezone.utc),

@@ -36,8 +36,8 @@ Abrir http://127.0.0.1:8000/simulador y escribir `hola`. No hace falta levantar 
 
 - Cambiando el teléfono del simulador pruebo como otro cliente.
 - **Reiniciar chat** borra la conversación de ese teléfono (no las reservas).
-- Reservas en http://127.0.0.1:8000/reservas
-- Para empezar con la base limpia: detener el backend, borrar `agenda.db` y correr `python seed.py`.
+- Panel del local en http://127.0.0.1:8000/panel (también con el botón **Abrir panel** del simulador).
+- Para empezar con la base limpia: detener el backend, borrar `agenda.db` y correr `python seed.py`. **Hay que hacerlo cada vez que cambian las tablas** (por ejemplo, al bajar cambios de `models.py`), porque SQLite no agrega columnas nuevas solo.
 
 ## Probar entre dos personas (túnel)
 
@@ -63,6 +63,18 @@ El README usa PowerShell. En CMD cambian estos:
 | `Copy-Item .env.example .env` | `copy .env.example .env` |
 | `Remove-Item agenda.db` | `del agenda.db` |
 
+## Panel del local
+
+http://127.0.0.1:8000/panel
+
+- **Agenda**: reservas del día con hora, cliente, teléfono (abre WhatsApp), servicio, barbero y precio. Se cambia de día con las flechas o el calendario, y se filtra por barbero.
+- Botones por reserva: **✓ Asistió**, **✗ No vino**, **Cancelar** (pide confirmación) y **Deshacer**.
+- Resumen del día: reservas, por atender, asistieron, no vinieron y total estimado.
+- **Clientes**: todos los registrados con sus reservas, asistencias, faltas, última visita y próxima hora.
+- Se actualiza solo cada 30 segundos.
+
+Para pedir clave al entrar, definir `PANEL_CLAVE=algo-seguro` en el `.env` y reiniciar el backend. Vacío = sin clave (solo para pruebas locales). **Siempre poner clave si se expone con el túnel o en un servidor.**
+
 ## Usar con WhatsApp real
 
 1. En el `.env`, cambiar a `MODO_ENVIO=puente`.
@@ -79,7 +91,9 @@ Si el puente dice que la sesión se cerró, borrar la carpeta `puente_wsp\sesion
 
 ## Flujo del bot
 
-`hola` → menú numerado (1 agendar / 2 cancelar una hora / 3 salir) → servicio → profesional → día → mañana o tarde (si hay más de 10 horas) → hora → nombre (si no viene de WhatsApp) → confirmar.
+`hola` → menú numerado (1 agendar / 2 cancelar una hora / 3 salir) → servicio → profesional → día → mañana o tarde (si hay más de 10 horas) → hora → datos del cliente (solo la primera vez, en un mensaje: `Nombre Apellido / número`) → confirmar.
+
+Los clientes quedan registrados en la tabla `clientes` y se ven en http://127.0.0.1:8000/clientes. Desde la confirmación pueden elegir *Cambiar mis datos*. Para probar el registro de un cliente nuevo en el simulador, cambiar el teléfono de arriba.
 
 En cualquier paso: `volver` retrocede, `salir` termina, `cancelar hora` abre las reservas activas. Las opciones se pueden elegir por número o escribiendo el nombre.
 

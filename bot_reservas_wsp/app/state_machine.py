@@ -1,3 +1,4 @@
+import re
 import unicodedata
 from datetime import date, datetime, timedelta, timezone
 from typing import Optional
@@ -13,13 +14,15 @@ from app.availability import (
     profesional_libre,
 )
 from app.config import NEGOCIO
-from app.models import Profesional, Reserva, Servicio, SesionChat
+from app.models import Cliente, Profesional, Reserva, Servicio, SesionChat
 from app.whatsapp_client import enviar_texto
 
 EMOJIS = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣", "6️⃣", "7️⃣", "8️⃣", "9️⃣", "🔟"]
 PIE_VOLVER = "Escribe el número, o *volver* para regresar."
 MAX_HORAS_SIN_TURNO = 10
 HORA_CORTE_TARDE = "13:00"
+FORMATO_DATOS = "*Nombre Apellido / número*"
+EJEMPLO_DATOS = "_Juan Pérez / 9 1234 5678_"
 SALUDOS = {"hola", "holi", "buenas", "buenos dias", "buenas tardes", "buenas noches", "menu", "inicio", "ola"}
 
 
@@ -35,6 +38,27 @@ def precio(valor: int) -> str:
 
 def primer_nombre(nombre: Optional[str]) -> str:
     return nombre.split()[0] if nombre else ""
+
+
+def normalizar_telefono(texto: str) -> Optional[str]:
+    digitos = "".join(c for c in texto if c.isdigit())
+    if len(digitos) == 9 and digitos.startswith("9"):
+        return "56" + digitos
+    if len(digitos) == 11 and digitos.startswith("569"):
+        return digitos
+    if texto.strip().startswith("+") and 10 <= len(digitos) <= 15 and not digitos.startswith("56"):
+        return digitos
+    return None
+
+
+def formatear_telefono(telefono: str) -> str:
+    if len(telefono) == 11 and telefono.startswith("569"):
+        return f"+56 9 {telefono[3:7]} {telefono[7:]}"
+    return f"+{telefono}"
+
+
+def obtener_cliente(db: Session, wsp_id: str) -> Optional[Cliente]:
+    return db.query(Cliente).filter(Cliente.wsp_id == wsp_id).first()
 
 
 def guardar(sesion: SesionChat, **valores):
@@ -108,7 +132,8 @@ async def no_entendi(sesion: SesionChat):
 
 async def mostrar_menu(db: Session, sesion: SesionChat):
     sesion.datos_temporales = {}
-    nombre = primer_nombre(sesion.nombre_cliente)
+    cliente = obtener_cliente(db, sesion.telefono)
+    nombre = primer_nombre(cliente.nombre if cliente else sesion.nombre_cliente)
     saludo = f"👋 ¡Hola {nombre}! Bienvenido a *{NEGOCIO['nombre']}* 💈" if nombre else f"👋 ¡Hola! Bienvenido a *{NEGOCIO['nombre']}* 💈"
     encabezado = (
         f"{saludo}\n\n"
@@ -295,20 +320,67 @@ async def procesar_hora(db: Session, sesion: SesionChat, entrada: str):
         return
     hora, profesional_id = clave[1:].split("|")
     guardar(sesion, hora=hora, profesional_asignado=int(profesional_id))
-    if not sesion.nombre_cliente:
-        sesion.paso_actual = "NOMBRE"
-        db.commit()
-        await enviar_texto(sesion.telefono, "✍️ ¿A nombre de quién dejo la reserva? Escribe tu *nombre y apellido*.")
-        return
-    await mostrar_confirmacion(db, sesion)
+    if obtener_cliente(db, sesion.telefono):
+        await mostrar_confirmacion(db, sesion)
+    else:
+        await pedir_datos(db, sesion, primera_vez=True)
 
 
-async def procesar_nombre(db: Session, sesion: SesionChat, entrada: str):
-    nombre = " ".join(entrada.split())[:90]
-    if len(nombre) < 2:
-        await enviar_texto(sesion.telefono, "Escribe tu nombre y apellido, por favor.")
+async def pedir_datos(db: Session, sesion: SesionChat, primera_vez: bool = False):
+    sesion.paso_actual = "DATOS"
+    db.commit()
+    intro = "📝 Para registrar tu reserva necesito tus datos." if primera_vez else "📝 Escribe tus datos nuevos."
+    await enviar_texto(
+        sesion.telefono,
+        f"{intro} Escríbelos en *un solo mensaje*, así:\n\n"
+        f"{FORMATO_DATOS}\n\n"
+        f"Ejemplo: {EJEMPLO_DATOS}",
+    )
+
+
+def separar_datos(entrada: str):
+    texto = " ".join(entrada.replace("\n", " / ").split())
+    if "/" in texto:
+        nombre, telefono = texto.split("/", 1)
+    else:
+        coincidencia = re.search(r"(\+?\d[\d\s\-.]{7,})$", texto)
+        if not coincidencia:
+            return texto, ""
+        nombre, telefono = texto[: coincidencia.start()], coincidencia.group(1)
+    nombre = nombre.strip(" ,;-/").strip()
+    telefono = telefono.replace("/", " ").strip(" ,;-")
+    return nombre, telefono
+
+
+async def procesar_datos(db: Session, sesion: SesionChat, entrada: str):
+    nombre, telefono_texto = separar_datos(entrada)
+    telefono = normalizar_telefono(telefono_texto) if telefono_texto else None
+    nombre_valido = len(nombre.split()) >= 2 and not any(c.isdigit() for c in nombre)
+
+    if not telefono_texto:
+        problema = "Me faltó tu número de teléfono 📱"
+    elif not telefono:
+        problema = "Ese número no parece válido 🤔"
+    elif not nombre_valido:
+        problema = "Me faltó tu nombre *y apellido* 👤"
+    else:
+        await registrar_cliente(db, sesion, nombre.title(), telefono)
         return
-    sesion.nombre_cliente = nombre.title()
+
+    await enviar_texto(
+        sesion.telefono,
+        f"{problema}\nEscríbelo todo en un mensaje, así:\n\n{FORMATO_DATOS}\n\nEjemplo: {EJEMPLO_DATOS}",
+    )
+
+
+async def registrar_cliente(db: Session, sesion: SesionChat, nombre: str, telefono: str):
+    cliente = obtener_cliente(db, sesion.telefono)
+    if cliente:
+        cliente.nombre = nombre
+        cliente.telefono = telefono
+    else:
+        db.add(Cliente(wsp_id=sesion.telefono, nombre=nombre, telefono=telefono))
+    sesion.nombre_cliente = nombre
     db.commit()
     await mostrar_confirmacion(db, sesion)
 
@@ -316,15 +388,21 @@ async def procesar_nombre(db: Session, sesion: SesionChat, entrada: str):
 async def mostrar_confirmacion(db: Session, sesion: SesionChat):
     servicio = db.get(Servicio, dato(sesion, "servicio_id"))
     profesional = db.get(Profesional, dato(sesion, "profesional_asignado"))
+    cliente = obtener_cliente(db, sesion.telefono)
     fecha = date.fromisoformat(dato(sesion, "fecha"))
     encabezado = (
         f"✅ Horario seleccionado: *{etiqueta_dia(fecha)} {dato(sesion, 'hora')}*\n"
         f"✂️ {servicio.nombre} — {precio(servicio.precio)}\n"
         f"💈 Con {profesional.nombre}\n"
-        f"👤 A nombre de {sesion.nombre_cliente}\n\n"
+        f"👤 {cliente.nombre}\n"
+        f"📱 {formatear_telefono(cliente.telefono)}\n\n"
         "¿Confirmas la reserva?"
     )
-    opciones = [("C_SI", "Sí, confirmar", "si"), ("C_NO", "No, elegir otra hora", "no")]
+    opciones = [
+        ("C_SI", "Sí, confirmar", "si"),
+        ("C_NO", "No, elegir otra hora", "no"),
+        ("C_DATOS", "Cambiar mis datos", "cambiar mis datos"),
+    ]
     await ofrecer(db, sesion, "CONFIRMAR", encabezado, opciones)
 
 
@@ -334,6 +412,8 @@ async def procesar_confirmacion(db: Session, sesion: SesionChat, entrada: str):
         await mostrar_horas(db, sesion)
     elif clave == "C_SI":
         await crear_reserva(db, sesion)
+    elif clave == "C_DATOS":
+        await pedir_datos(db, sesion)
     else:
         await no_entendi(sesion)
 
@@ -350,9 +430,12 @@ async def crear_reserva(db: Session, sesion: SesionChat):
         await mostrar_horas(db, sesion)
         return
 
+    cliente = obtener_cliente(db, sesion.telefono)
     reserva = Reserva(
         telefono_cliente=sesion.telefono,
-        nombre_cliente=sesion.nombre_cliente,
+        nombre_cliente=cliente.nombre,
+        telefono_contacto=cliente.telefono,
+        cliente_id=cliente.id,
         profesional_id=profesional.id,
         servicio_id=servicio.id,
         fecha_inicio=inicio.astimezone(timezone.utc),
@@ -459,7 +542,12 @@ async def volver(db: Session, sesion: SesionChat):
             await mostrar_turnos(db, sesion, _libres_del_dia(db, sesion))
         else:
             await mostrar_dias(db, sesion)
-    elif paso in {"NOMBRE", "CONFIRMAR"}:
+    elif paso == "DATOS":
+        if obtener_cliente(db, sesion.telefono):
+            await mostrar_confirmacion(db, sesion)
+        else:
+            await mostrar_horas(db, sesion)
+    elif paso == "CONFIRMAR":
         await mostrar_horas(db, sesion)
     elif paso == "CONFIRMAR_CANCELACION":
         await mostrar_cancelar(db, sesion)
@@ -474,7 +562,7 @@ PROCESADORES = {
     "DIA": procesar_dia,
     "TURNO": procesar_turno,
     "HORA": procesar_hora,
-    "NOMBRE": procesar_nombre,
+    "DATOS": procesar_datos,
     "CONFIRMAR": procesar_confirmacion,
     "CANCELAR": procesar_cancelar,
     "CONFIRMAR_CANCELACION": procesar_confirmar_cancelacion,
@@ -503,7 +591,7 @@ async def procesar_mensaje(db: Session, telefono: str, entrada: str, nombre_wsp:
     if paso != "CONFIRMAR_CANCELACION" and texto in {"cancelar hora", "cancelar", "anular", "anular hora"}:
         await mostrar_cancelar(db, sesion)
         return
-    if paso not in {"SERVICIO", "NOMBRE"} and texto in {"agendar", "reservar", "agendar hora"}:
+    if paso not in {"SERVICIO", "DATOS"} and texto in {"agendar", "reservar", "agendar hora"}:
         await mostrar_servicios(db, sesion)
         return
     if texto in SALUDOS or paso == "INICIO":
