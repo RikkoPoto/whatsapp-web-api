@@ -134,10 +134,23 @@ async def mostrar_menu(db: Session, sesion: SesionChat):
     sesion.datos_temporales = {}
     cliente = obtener_cliente(db, sesion.telefono)
     nombre = primer_nombre(cliente.nombre if cliente else sesion.nombre_cliente)
-    saludo = f"👋 ¡Hola {nombre}! Bienvenido a *{NEGOCIO['nombre']}* 💈" if nombre else f"👋 ¡Hola! Bienvenido a *{NEGOCIO['nombre']}* 💈"
+    saludo = (
+        f"👋 ¡Hola {nombre}! Bienvenido a *{NEGOCIO['nombre']}* 💈"
+        if nombre
+        else f"👋 ¡Hola! Bienvenido a *{NEGOCIO['nombre']}* 💈"
+    )
+
+    activas = proximas_reservas(db, sesion.telefono)
+    bloque_reservas = ""
+    if activas:
+        detalle = "\n".join(f"• {describir_reserva(db, r)}" for r in activas)
+        titulo_cita = "📌 *Ya tienes una hora agendada:*" if len(activas) == 1 else "📌 *Ya tienes horas agendadas:*"
+        bloque_reservas = f"\n\n{titulo_cita}\n{detalle}"
+
     encabezado = (
         f"{saludo}\n\n"
-        f"📋 _Aviso de privacidad_: tu nombre y teléfono se usan solo para gestionar tus reservas en {NEGOCIO['nombre']}.\n\n"
+        f"📋 _Aviso de privacidad_: tu nombre y teléfono se usan solo para gestionar tus reservas en {NEGOCIO['nombre']}."
+        f"{bloque_reservas}\n\n"
         "¿Qué quieres hacer?"
     )
     opciones = [

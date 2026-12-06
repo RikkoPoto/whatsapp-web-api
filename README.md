@@ -27,7 +27,7 @@ python seed.py
 Con `MODO_ENVIO=simulador` en el `.env`:
 
 ```powershell
-cd C:\Repositorio\bot-reservas-wsp\bot_reservas_wsp
+cd bot_reservas_wsp
 .venv\Scripts\Activate.ps1
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 ```
